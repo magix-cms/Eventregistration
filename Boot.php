@@ -40,8 +40,11 @@ class Boot
         });
 
         // --- FRONTEND : Injection du formulaire sur le site public ---
-        HookManager::register('displayNewsBottom', 'Eventregistration', ['\Plugins\Eventregistration\src\FrontendController', 'renderForm']);
-
+        HookManager::register('displayNewsBottom', 'Eventregistration', function(array $params) {
+            // La fonction anonyme retarde le chargement du fichier.
+            // Il ne sera chargé que sur le site public, au moment précis de l'affichage !
+            return \Plugins\Eventregistration\src\FrontendController::renderForm($params);
+        });
         // --- OPTIMISATION : Contrôle conditionnel du Google reCAPTCHA ---
         if (class_exists('\Plugins\GoogleRecaptcha\src\FrontendController')) {
 
