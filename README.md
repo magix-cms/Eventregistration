@@ -1,7 +1,7 @@
 # Eventregistration
 
-[![Release](https://img.shields.io/github/release/magix-cms/event-registration.svg)](https://github.com/magix-cms/event-registration/releases/latest)
-[![License](https://img.shields.io/github/license/magix-cms/event-registration.svg)](LICENSE)
+[![Release](https://img.shields.io/github/release/magix-cms/Eventregistration.svg)](https://github.com/magix-cms/event-registration/releases/latest)
+[![License](https://img.shields.io/github/license/magix-cms/Eventregistration.svg)](LICENSE)
 [![PHP Version](https://img.shields.io/badge/php-%3E%3D%208.2-blue.svg)](https://php.net/)
 [![Magix CMS](https://img.shields.io/badge/Magix%20CMS-4.x-success.svg)](https://www.magix-cms.com/)
 

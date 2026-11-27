@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS `mc_news_event` (
     `registration_enabled` tinyint(1) NOT NULL DEFAULT 0,
     `max_participants` int UNSIGNED DEFAULT 0,
     PRIMARY KEY (`id_news`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE IF NOT EXISTS `mc_news_registration` (
     `id_registration` int UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -14,5 +14,6 @@ CREATE TABLE IF NOT EXISTS `mc_news_registration` (
     `phone` varchar(50) DEFAULT NULL,
     `date_register` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id_registration`),
+    UNIQUE KEY `idx_news_email` (`id_news`, `email`),
     KEY `idx_news_reg` (`id_news`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

@@ -21,12 +21,9 @@ class EventAdminDb extends BaseDb
 
         $res = $this->executeRow($qb);
         // Si aucune config n'existe, on renvoie une structure par défaut
-        return $res ?: ['id_news' => $idNews, 'max_participants' => 0];
+        return $res ?: ['id_news' => $idNews, 'max_participants' => 0, 'registration_enabled' => 0];
     }
 
-    /**
-     * Sauvegarde la configuration (INSERT ou UPDATE)
-     */
     /**
      * Sauvegarde la configuration (INSERT ou UPDATE)
      */

@@ -6,6 +6,7 @@ namespace Plugins\Eventregistration\src;
 
 use App\Frontend\Controller\BaseController;
 use Plugins\Eventregistration\db\EventFrontDb;
+use Magepattern\Component\Security\CryptTool;
 use Magepattern\Component\Tool\FormTool;
 use Magepattern\Component\Tool\MailTool;
 use Magepattern\Component\Tool\SmartyTool;
@@ -18,7 +19,9 @@ class FrontendController extends BaseController
     public static function renderForm(array $params = []): string
     {
         $idNews = (int)($params['id_news'] ?? 0);
-        if ($idNews <= 0) return '';
+        if ($idNews <= 0) {
+            return '';
+        }
 
         try {
             $view = SmartyTool::getInstance('front');
@@ -34,15 +37,18 @@ class FrontendController extends BaseController
             $currentRegistrations = $db->countRegistrations($idNews);
 
             $isFull = ($maxParticipants > 0 && $currentRegistrations >= $maxParticipants);
+            $unlimitedLabel = (string)($view->getConfigVars('event_places_unlimited') ?: 'illimité');
 
             $template = ROOT_DIR . 'plugins' . DS . 'Eventregistration' . DS . 'views' . DS . 'front' . DS . 'form.tpl';
 
-            if (!file_exists($template)) return '';
+            if (!file_exists($template)) {
+                return '';
+            }
 
             return $view->fetch($template, [
                 'event_id_news' => $idNews,
                 'event_is_full' => $isFull,
-                'event_places'  => ($maxParticipants > 0) ? ($maxParticipants - $currentRegistrations) : 'illimité',
+                'event_places'  => ($maxParticipants > 0) ? max(0, $maxParticipants - $currentRegistrations) : $unlimitedLabel,
                 'event_token'   => $view->getTemplateVars('hashtoken')
             ]);
         } catch (\Throwable $e) {
@@ -54,51 +60,38 @@ class FrontendController extends BaseController
     {
         SmartyTool::addTemplateDir('front', ROOT_DIR . 'plugins' . DS . 'Eventregistration' . DS . 'views' . DS . 'front');
 
-        $confFile = ROOT_DIR . 'plugins' . DS . 'Eventregistration' . DS . 'i18n' . DS . 'fr.conf';
-        if (file_exists($confFile)) {
-            $this->view->configLoad($confFile);
-        }
+        $action = strtolower((string)($_GET['action'] ?? ''));
 
-        // On passe l'action en minuscules pour éviter les erreurs de frappe/casse
-        $action = strtolower($_GET['action'] ?? '');
-
-        // On compare avec la chaîne tout en minuscules
         if ($action === 'registerfrontend' && Request::isMethod('POST')) {
             $this->processRegistration();
             return;
         }
 
-        // Si l'action est mauvaise, on renvoie une erreur JSON propre plutôt qu'une page 404 HTML
         $this->jsonResponse(false, 'Erreur de routage : Action non reconnue.');
     }
 
     /**
-     * Méthode sécurisée pour récupérer une traduction avec un fallback obligatoire.
+     * Récupère une traduction déjà chargée par BaseController::initTranslations() avec fallback
      */
     private function getTrans(string $key, string $default): string
     {
-        $view = SmartyTool::getInstance('front');
-        $confFile = ROOT_DIR . 'plugins' . DS . 'Eventregistration' . DS . 'i18n' . DS . 'fr.conf';
-
-        if (file_exists($confFile)) {
-            $view->configLoad($confFile);
-        }
-
-        $val = $view->getConfigVars($key);
+        $val = $this->view->getConfigVars($key);
         return !empty($val) ? (string)$val : $default;
     }
 
     private function processRegistration(): void
     {
-        if (ob_get_length()) ob_clean();
+        if (ob_get_length()) {
+            ob_clean();
+        }
 
-        $firstname = FormTool::simpleClean($_POST['firstname'] ?? '');
-        $lastname  = FormTool::simpleClean($_POST['lastname'] ?? '');
-        $email     = FormTool::simpleClean($_POST['email'] ?? '');
-        $phone     = FormTool::simpleClean($_POST['phone'] ?? '');
+        $firstname = trim(FormTool::simpleClean((string)($_POST['firstname'] ?? '')));
+        $lastname  = trim(FormTool::simpleClean((string)($_POST['lastname'] ?? '')));
+        $email     = strtolower(trim(FormTool::simpleClean((string)($_POST['email'] ?? ''))));
+        $phone     = trim(FormTool::simpleClean((string)($_POST['phone'] ?? '')));
         $idNews    = (int)($_POST['id_news'] ?? 0);
 
-        if (empty($firstname) || empty($lastname) || empty($email)) {
+        if ($firstname === '' || $lastname === '' || $email === '') {
             $this->jsonResponse(false, $this->getTrans('event_error_empty_fields', 'Veuillez remplir tous les champs obligatoires.'));
         }
 
@@ -140,42 +133,49 @@ class FrontendController extends BaseController
 
         $insertData = [
             'id_news'   => $idNews,
-            'firstname' => $firstname,
-            'lastname'  => $lastname,
-            'email'     => $email,
-            'phone'     => $phone
+            'firstname' => mb_substr($firstname, 0, 150, 'UTF-8'),
+            'lastname'  => mb_substr($lastname, 0, 150, 'UTF-8'),
+            'email'     => mb_substr($email, 0, 255, 'UTF-8'),
+            'phone'     => mb_substr($phone, 0, 50, 'UTF-8')
         ];
 
         if (!$db->insertRegistration($insertData)) {
             $this->jsonResponse(false, $this->getTrans('event_error_technical', 'Erreur technique lors de l\'enregistrement.'));
         }
 
-        $idLang  = (int)($this->currentLang['id_lang'] ?? 1);
-        $isoLang = strtolower($this->currentLang['iso_lang'] ?? 'fr');
+        $idLang   = (int)($this->currentLang['id_lang'] ?? 1);
+        $isoLang  = strtolower((string)($this->currentLang['iso_lang'] ?? 'fr'));
         $newsInfo = $db->getNewsInfo($idNews, $idLang);
 
-        $urlTool = new UrlTool();
-        $dateNews = !empty($newsInfo['date_publish']) ? $newsInfo['date_publish'] : ($newsInfo['date_event_start'] ?? '');
+        $absoluteUrl = '';
+        if (!empty($newsInfo['url_news'])) {
+            $urlTool = new UrlTool();
+            $dateNews = !empty($newsInfo['date_publish']) ? $newsInfo['date_publish'] : ($newsInfo['date_event_start'] ?? '');
 
-        $relativeUrl = $urlTool->buildUrl([
-            'type' => 'news',
-            'id'   => $idNews,
-            'url'  => $newsInfo['url_news'] ?? '',
-            'date' => $dateNews,
-            'iso'  => $isoLang
-        ]);
+            $relativeUrl = $urlTool->buildUrl([
+                'type' => 'news',
+                'id'   => $idNews,
+                'url'  => $newsInfo['url_news'],
+                'date' => $dateNews,
+                'iso'  => $isoLang
+            ]);
 
-        $siteUrl = rtrim((string)$this->view->getTemplateVars('site_url'), '/');
-        $absoluteUrl = $siteUrl . $relativeUrl;
+            $siteUrl = rtrim((string)$this->view->getTemplateVars('site_url'), '/');
+            $absoluteUrl = $siteUrl . $relativeUrl;
+        }
 
         $emailData = array_merge($insertData, [
             'news_name' => $newsInfo['name_news'] ?? 'Évènement #' . $idNews,
             'news_url'  => $absoluteUrl
         ]);
 
-        $this->sendNotificationEmails($emailData);
+        try {
+            $this->sendNotificationEmails($emailData);
+        } catch (\Throwable $e) {
+            $this->logger->log('Eventregistration mail error: ' . $e->getMessage(), 'error');
+        }
 
-        $remaining = 'illimité';
+        $remaining = $this->getTrans('event_places_unlimited', 'illimité');
         if ((int)$config['max_participants'] > 0) {
             $newCount = $db->countRegistrations($idNews);
             $remaining = max(0, (int)$config['max_participants'] - $newCount);
@@ -189,28 +189,34 @@ class FrontendController extends BaseController
 
     private function sendNotificationEmails(array $data): void
     {
-        $isSmtp = isset($this->siteSettings['smtp_enabled']['value']) && $this->siteSettings['smtp_enabled']['value'] == '1';
+        $isSmtp = isset($this->siteSettings['smtp_enabled']['value']) && (int)$this->siteSettings['smtp_enabled']['value'] === 1;
         $type = $isSmtp ? 'smtp' : 'mail';
+
+        $rawPassword = (string)($this->siteSettings['set_password']['value'] ?? '');
+        $smtpPassword = ($rawPassword !== '' && class_exists(CryptTool::class))
+            ? CryptTool::decrypt($rawPassword)
+            : $rawPassword;
 
         $options = [
             'setHost'       => $this->siteSettings['set_host']['value'] ?? '',
             'setPort'       => (int)($this->siteSettings['set_port']['value'] ?? 25),
             'setEncryption' => $this->siteSettings['set_encryption']['value'] ?? '',
             'setUsername'   => $this->siteSettings['set_username']['value'] ?? '',
-            'setPassword'   => $this->siteSettings['set_password']['value'] ?? '',
+            'setPassword'   => $smtpPassword,
         ];
 
         $mailer = new MailTool($type, $options);
-        $siteEmail = $this->siteSettings['mail_sender']['value'] ?? '';
+        $siteEmail = (string)($this->siteSettings['mail_sender']['value'] ?? '');
 
-        if (empty($siteEmail)) return;
+        if ($siteEmail === '') {
+            return;
+        }
 
-        // Configuration pour ne pas être bloqué par le SMTP (DMARC/SPF)
-        $senderEmail = $siteEmail;
+        // Assainissement strict des noms pour les en-têtes RFC 2822
+        $safeFullName = trim(str_replace(['"', "\r", "\n", '<', '>'], '', $data['firstname'] . ' ' . $data['lastname']));
+        $fromHeaderAdmin = $safeFullName !== '' ? '"' . $safeFullName . '" <' . $siteEmail . '>' : $siteEmail;
 
         // --- MAIL 1 : Notification à l'Administrateur ---
-        $fromHeaderAdmin = '"' . $data['firstname'] . ' ' . $data['lastname'] . '" <' . $senderEmail . '>';
-
         $msgAdmin = [
             'title'   => $this->getTrans('event_email_admin_title', 'Nouvelle inscription !'),
             'intro'   => $this->getTrans('event_email_admin_intro', 'Une nouvelle personne vient de s\'inscrire.'),
@@ -233,13 +239,13 @@ class FrontendController extends BaseController
             $fromHeaderAdmin,
             [$siteEmail => 'Administration'],
             [],
-            $data['email'] // On met l'email du visiteur en Reply-To pour lui répondre facilement
+            $data['email']
         );
 
         // --- MAIL 2 : Confirmation au Visiteur ---
+        $safeFirstnameHtml = htmlspecialchars($data['firstname'], ENT_QUOTES, 'UTF-8');
         $contentTpl = $this->getTrans('event_email_user_content', 'Bonjour %s, <br><br>Votre inscription est confirmée.');
-        // On évite un crash si le fichier de langue a oublié le %s
-        $content = str_contains($contentTpl, '%s') ? sprintf($contentTpl, $data['firstname']) : $contentTpl;
+        $content = str_replace('%s', $safeFirstnameHtml, $contentTpl);
 
         $msgUser = [
             'title'   => $this->getTrans('event_email_user_title', 'Confirmation d\'inscription'),
@@ -247,7 +253,12 @@ class FrontendController extends BaseController
             'content' => nl2br($content)
         ];
 
-        $fromHeaderUser = '"Service Web" <' . $senderEmail . '>';
+        $company = $this->view->getTemplateVars('company');
+        $rawSenderName = is_array($company) && !empty($company['name']) ? (string)$company['name'] : 'Service Web';
+        $safeSenderName = trim(str_replace(['"', "\r", "\n", '<', '>'], '', $rawSenderName));
+        $fromHeaderUser = $safeSenderName !== '' ? '"' . $safeSenderName . '" <' . $siteEmail . '>' : $siteEmail;
+
+        $recipientLabel = $safeFullName !== '' ? $safeFullName : $data['email'];
 
         $mailer->sendTemplate(
             'front',
@@ -255,7 +266,7 @@ class FrontendController extends BaseController
             $msgUser,
             $msgUser['subject'],
             $fromHeaderUser,
-            [$data['email'] => $data['firstname'] . ' ' . $data['lastname']]
+            [$data['email'] => $recipientLabel]
         );
     }
 }

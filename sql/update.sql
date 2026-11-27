@@ -1,0 +1,1 @@
+ALTER TABLE mc_news_registration ADD UNIQUE KEY idx_news_email (id_news, email);

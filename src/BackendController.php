@@ -12,20 +12,18 @@ class BackendController extends BaseController
 {
     public function run(): void
     {
-        SmartyTool::addTemplateDir('Eventregistration', ROOT_DIR . 'plugins' . DS . 'Eventregistration' . DS . 'views' . DS . 'admin');
+        SmartyTool::addTemplateDir('admin', ROOT_DIR . 'plugins' . DS . 'Eventregistration' . DS . 'views' . DS . 'admin');
 
-        $action = $_GET['action'] ?? null;
+        $action = (string)($_GET['action'] ?? '');
 
-        if ($action && method_exists($this, $action)) {
-            $this->$action();
-        } else {
-            $this->jsonResponse(false, 'Action invalide.');
-        }
+        match ($action) {
+            'loadList'   => $this->loadList(),
+            'saveConfig' => $this->saveConfig(),
+            'delete'     => $this->delete(),
+            default      => $this->jsonResponse(false, 'Action invalide.')
+        };
     }
 
-    /**
-     * Charge la liste des inscrits en AJAX
-     */
     /**
      * Charge la liste AJAX des inscrits
      */
@@ -36,12 +34,11 @@ class BackendController extends BaseController
         $idNews = (int)($_GET['id_module'] ?? $_GET['id_news'] ?? 0);
 
         if ($idNews <= 0) {
-            // C'est ici que votre erreur s'affichait !
             echo '<div class="alert alert-warning">ID de l\'actualité manquant.</div>';
             return;
         }
 
-        $db = new EventAdminDb(); // Ou EventDb selon le nom que vous lui avez donné
+        $db = new EventAdminDb();
         $registrations = $db->getRegistrations($idNews);
 
         $columns = [
@@ -68,17 +65,20 @@ class BackendController extends BaseController
     {
         if (ob_get_length()) ob_clean();
 
-        $token = Request::isPost('hashtoken') ? $_POST['hashtoken'] : '';
+        if (!Request::isMethod('POST')) {
+            $this->jsonResponse(false, 'Méthode non autorisée.');
+        }
+
+        $token = Request::isPost('hashtoken') ? (string)$_POST['hashtoken'] : '';
         if (!$this->session->validateToken($token)) {
             $this->jsonResponse(false, 'Session expirée.');
         }
 
         $idNews = (int)($_POST['id_news'] ?? 0);
-        $maxParticipants = (int)($_POST['max_participants'] ?? 0);
+        $maxParticipants = max(0, (int)($_POST['max_participants'] ?? 0));
+        $registrationEnabled = ((int)($_POST['registration_enabled'] ?? 0) === 1) ? 1 : 0;
 
-        $registrationEnabled = (int)($_POST['registration_enabled'] ?? 0);
-
-        if ($idNews === 0) {
+        if ($idNews <= 0) {
             $this->jsonResponse(false, 'Référence de l\'actualité introuvable.');
         }
 
@@ -93,14 +93,15 @@ class BackendController extends BaseController
     /**
      * Supprime un participant
      */
-    /**
-     * Supprime un participant
-     */
     public function delete(): void
     {
         if (ob_get_length()) ob_clean();
 
-        $token = Request::isPost('hashtoken') ? $_POST['hashtoken'] : '';
+        if (!Request::isMethod('POST')) {
+            $this->jsonResponse(false, 'Méthode non autorisée.');
+        }
+
+        $token = Request::isPost('hashtoken') ? (string)$_POST['hashtoken'] : '';
         if (!$this->session->validateToken($token)) {
             $this->jsonResponse(false, 'Session expirée. Veuillez rafraichir la page.');
         }
@@ -110,7 +111,6 @@ class BackendController extends BaseController
         if ($idRegistration > 0) {
             $db = new EventAdminDb();
             if ($db->deleteRegistration($idRegistration)) {
-                // SOLUTION : On renvoie un nouveau token valide pour le prochain clic de suppression !
                 $this->jsonResponse(true, 'Inscription supprimée avec succès.', [
                     'hashtoken' => $this->session->getToken()
                 ]);
